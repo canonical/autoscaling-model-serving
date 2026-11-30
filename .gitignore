@@ -25,3 +25,7 @@ retagged-images.txt
 **/.terraform.lock.hcl
 **/terraform.tfstate
 **/terraform.tfstate.backup
+
+# sqa_tests
+.sqa_venv/
+test_results.xml

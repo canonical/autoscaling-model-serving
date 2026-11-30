@@ -49,6 +49,35 @@ def pytest_addoption(parser):
         default="kserve-knative",
         help="Deployment scenario to test.",
     )
+    parser.addoption(
+        "--use-existing-model",
+        action="store_true",
+        default=False,
+        help=(
+            "Test a scenario that is already deployed (e.g. by a CI pipeline): "
+            "do not create the model and do not apply Terraform."
+        ),
+    )
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_configure(config):
+    """Let tests run without the deselected Terraform apply dependency.
+
+    Runs before pytest-dependency reads the option in its own pytest_configure.
+    """
+    if config.getoption("--use-existing-model"):
+        config.option.ignore_unknown_dependency = True
+
+
+def pytest_collection_modifyitems(config, items):
+    """Deselect the Terraform apply test when testing an existing deployment."""
+    if not config.getoption("--use-existing-model"):
+        return
+    deselected = [item for item in items if item.name == "test_apply_terraform_solution"]
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+        items[:] = [item for item in items if item not in deselected]
 
 
 @pytest.fixture(scope="module")
@@ -58,10 +87,18 @@ def scenario(request) -> str:
 
 
 @pytest.fixture(scope="module")
-def juju(scenario):
-    """Create a jubilant.Juju handle bound to a fresh model for the scenario."""
+def juju(request, scenario):
+    """Create a jubilant.Juju handle bound to the scenario's model.
+
+    The model is created fresh unless --use-existing-model is given, in which
+    case the handle attaches to the already deployed model.
+    """
+    model = SCENARIOS[scenario]["model"]
+    if request.config.getoption("--use-existing-model"):
+        yield jubilant.Juju(model=model)
+        return
     juju_instance = jubilant.Juju()
-    juju_instance.add_model(SCENARIOS[scenario]["model"])
+    juju_instance.add_model(model)
     yield juju_instance
 
 

@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Copyright 2026 Canonical Ltd.
+# See LICENSE file for licensing details.
+#
+# SQA entrypoint for the terragrunt-deployment-pipelines (TDP) test runner.
+#
+# Installs the integration test dependencies into a private virtualenv, runs
+# the integration suite against an existing deployment and writes a fresh
+# JUnit report to ./test_results.xml.
+#
+# Arguments are forwarded to pytest unchanged. Without arguments it tests the
+# deployed llm-cos scenario: --scenario llm-cos --use-existing-model
+#
+# Exit codes:
+#   0        tests ran and test_results.xml is usable (test failures included)
+#   nonzero  operational failure: dependency setup, collection, usage, internal
+#            pytest error, or a missing/unusable report
+
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+REPORT="$PWD/test_results.xml"
+VENV_DIR="$PWD/.sqa_venv"
+rm -f "$REPORT"
+
+if [ "$#" -eq 0 ]; then
+  set -- --scenario llm-cos --use-existing-model
+fi
+
+# Poetry lives in its own venv and installs the locked test dependencies into
+# a separate one, so it never manages its own environment.
+python3 -m venv "$VENV_DIR/poetry"
+"$VENV_DIR/poetry/bin/pip" install --quiet --upgrade pip 'poetry>=2.1.3'
+python3 -m venv "$VENV_DIR/env"
+VIRTUAL_ENV="$VENV_DIR/env" "$VENV_DIR/poetry/bin/poetry" install --no-root --only integration
+
+rc=0
+"$VENV_DIR/env/bin/python" -m pytest \
+  -vv --tb native --log-cli-level=INFO \
+  --junitxml="$REPORT" -o junit_logging=all \
+  tests/integration/integration.py "$@" || rc=$?
+
+# A report is usable when it parses and holds at least one testcase.
+usable_report() {
+  "$VENV_DIR/env/bin/python" - "$REPORT" <<'EOF'
+import sys
+import xml.etree.ElementTree as ET
+
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except (OSError, ET.ParseError) as exc:
+    sys.exit(f"unusable report: {exc}")
+if root.tag not in ("testsuite", "testsuites") or root.find(".//testcase") is None:
+    sys.exit("unusable report: no testcase found")
+EOF
+}
+
+case "$rc" in
+  0 | 1)
+    # pytest exit 1 means tests failed or errored: reported results, not an
+    # operational failure, provided the report is there.
+    if ! usable_report; then
+      echo "sqa_tests: pytest exited $rc without a usable $REPORT" >&2
+      exit 3
+    fi
+    exit 0
+    ;;
+  *)
+    echo "sqa_tests: pytest exited $rc (operational failure)" >&2
+    exit "$rc"
+    ;;
+esac
