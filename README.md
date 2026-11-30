@@ -15,3 +15,19 @@ It ships two product configurations:
 ## Install
 
 This repository contains a Terraform solution for the `autoscaling-model-serving`, for more information on usage, please refer to the [solution README.md](https://github.com/canonical/autoscaling-model-serving/tree/track/0.1/terraform).
+
+## Testing an existing deployment (SQA)
+
+`./sqa_tests` runs the integration suite against an already deployed scenario
+and writes a JUnit report to `test_results.xml`. It installs its own
+dependencies (needs `python3` with `venv`) and uses the current Juju
+controller. Arguments are forwarded to pytest; without arguments it runs:
+
+```bash
+./sqa_tests --scenario llm-cos --use-existing-model
+```
+
+`--use-existing-model` attaches to the deployed models (`kserve-llm` and
+`cos` for `llm-cos`) instead of creating a model and applying Terraform.
+The script exits 0 when the tests ran, even if some failed; nonzero means
+the suite could not run or produce its report.
