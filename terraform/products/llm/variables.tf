@@ -38,7 +38,7 @@ variable "envoy_channel" {
 variable "self_signed_certificates_channel" {
   description = "Charm channel for self-signed-certificates"
   type        = string
-  default     = "latest/stable"
+  default     = "1/stable"
 }
 
 variable "kserve_controller_channel" {
